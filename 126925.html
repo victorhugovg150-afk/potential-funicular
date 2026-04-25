@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Embank</title>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:Arial}
+
+body{
+background:linear-gradient(145deg,#000,#064e3b);
+display:flex;
+justify-content:center;
+align-items:center;
+min-height:100vh;
+}
+
+.app{
+width:100%;
+max-width:600px;
+background:#fff;
+border-radius:20px;
+overflow:hidden;
+}
+
+.header{
+background:#000;
+color:#fff;
+padding:20px;
+}
+
+.logo{
+font-size:1.6rem;
+font-weight:bold;
+color:#22c55e;
+}
+
+.saldo{
+font-size:2rem;
+margin-top:10px;
+font-weight:bold;
+color:#22c55e;
+}
+
+.nav{
+display:flex;
+gap:10px;
+padding:10px;
+background:#111;
+flex-wrap:wrap;
+}
+
+.nav button{
+flex:1;
+padding:10px;
+border:none;
+background:#064e3b;
+color:#fff;
+border-radius:20px;
+cursor:pointer;
+}
+
+.content{
+padding:15px;
+}
+
+.card{
+background:#fff;
+border-radius:15px;
+padding:15px;
+margin-bottom:15px;
+border:1px solid #eee;
+transition:0.2s;
+}
+
+.card:hover{transform:scale(1.02)}
+
+.small{font-size:0.8rem;opacity:0.6}
+.big{font-size:1.4rem;font-weight:bold}
+
+.atrasado{
+background:#b91c1c;
+color:#fff;
+padding:3px 10px;
+border-radius:20px;
+font-size:12px;
+}
+
+.ok{
+background:#16a34a;
+color:#fff;
+padding:3px 10px;
+border-radius:20px;
+font-size:12px;
+}
+
+input, select{
+width:100%;
+padding:10px;
+margin:5px 0;
+border-radius:10px;
+border:1px solid #ccc;
+}
+
+button{
+margin-top:10px;
+cursor:pointer;
+}
+
+.voltar{
+background:#000;
+color:#fff;
+padding:8px;
+border:none;
+border-radius:10px;
+margin-bottom:10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+<div class="header">
+<div class="logo">🏦 Embank</div>
+<div class="saldo" id="saldo">R$ 0,00</div>
+</div>
+
+<div class="nav">
+<button onclick="novo()">+ Empréstimo</button>
+<button onclick="clientesTela()">Clientes</button>
+<button onclick="listar()">Empréstimos</button>
+</div>
+
+<div class="content" id="content"></div>
+
+</div>
+
+<script>
+
+let state = {
+clients: [],
+loans: []
+};
+
+function save(){
+localStorage.setItem("embank", JSON.stringify(state));
+updateSaldo();
+}
+
+function load(){
+let db = localStorage.getItem("embank");
+if(db) state = JSON.parse(db);
+}
+
+// ==================
+// CALCULO COMPOSTO
+// ==================
+function calc(l){
+
+let principal = l.valor;
+let totalContrato = principal;
+
+// contrato
+if(l.tipo=="15d") totalContrato = principal * 1.20;
+if(l.tipo=="30d") totalContrato = principal * 1.25;
+
+if(l.tipo=="parcelado"){
+totalContrato = principal * Math.pow(1.20, l.parcelas);
+}
+
+// atraso
+let hoje = new Date();
+let venc = new Date(l.venc);
+
+let jurosAtraso = 0;
+
+if(hoje > venc){
+
+let dias = Math.floor((hoje - venc)/86400000);
+
+let base = totalContrato;
+
+if(l.tipo=="parcelado"){
+base = totalContrato / l.parcelas;
+}
+
+jurosAtraso = base * (Math.pow(1+(l.jurosDia/100), dias)-1);
+}
+
+return {
+principal,
+totalContrato,
+jurosAtraso,
+totalFinal: totalContrato + jurosAtraso
+};
+}
+
+// ==================
+
+function updateSaldo(){
+let total = 0;
+state.loans.forEach(l=>{
+total += calc(l).totalFinal;
+});
+document.getElementById("saldo").innerText = "R$ " + total.toFixed(2);
+}
+
+function home(){
+document.getElementById("content").innerHTML = "<p>Bem-vindo ao Embank 💰</p>";
+}
+
+function voltar(){ home(); }
+
+// ================= CLIENTES =================
+
+function clientesTela(){
+
+let html = `
+<button class="voltar" onclick="voltar()">⬅ Voltar</button>
+<h3>Clientes</h3>
+
+<input id="nome" placeholder="Nome">
+<input id="tel" placeholder="Telefone">
+
+<button onclick="addCliente()">Cadastrar</button>
+<hr>
+`;
+
+state.clients.forEach(c=>{
+html += `<p>${c.nome} <button onclick="delCliente(${c.id})">X</button></p>`;
+});
+
+document.getElementById("content").innerHTML = html;
+}
+
+function addCliente(){
+let nome = document.getElementById("nome").value;
+let tel = document.getElementById("tel").value;
+
+if(!nome || !tel){alert("Preencha tudo");return;}
+
+state.clients.push({id:Date.now(), nome, tel});
+save();
+clientesTela();
+}
+
+function delCliente(id){
+state.clients = state.clients.filter(c=>c.id!=id);
+state.loans = state.loans.filter(l=>l.client!=id);
+save();
+clientesTela();
+}
+
+// ================= NOVO EMPRESTIMO =================
+
+function novo(){
+
+if(state.clients.length==0){
+alert("Cadastre cliente primeiro");
+return;
+}
+
+let opt = state.clients.map(c=>`<option value="${c.id}">${c.nome}</option>`).join("");
+
+document.getElementById("content").innerHTML = `
+<button class="voltar" onclick="voltar()">⬅ Voltar</button>
+
+<h3>Novo empréstimo</h3>
+
+<select id="cliente">${opt}</select>
+
+<input id="valor" type="number" placeholder="Valor">
+
+<select id="tipo">
+<option value="15d">15 dias (20%)</option>
+<option value="30d">30 dias (25%)</option>
+<option value="parcelado">Parcelado</option>
+</select>
+
+<input id="parcelas" type="number" placeholder="Meses (se parcelado)">
+<input id="venc" type="date">
+
+<input id="jurosDia" type="number" value="2" placeholder="Juros diário %">
+
+<button onclick="salvarEmp()">Salvar</button>
+`;
+}
+
+function salvarEmp(){
+
+let l = {
+id: Date.now(),
+client: parseInt(document.getElementById("cliente").value),
+valor: parseFloat(document.getElementById("valor").value),
+tipo: document.getElementById("tipo").value,
+parcelas: parseInt(document.getElementById("parcelas").value) || 1,
+venc: document.getElementById("venc").value,
+jurosDia: parseFloat(document.getElementById("jurosDia").value)
+};
+
+if(!l.valor || !l.venc){
+alert("Preencha os campos");
+return;
+}
+
+state.loans.push(l);
+save();
+listar();
+}
+
+// ================= LISTAR =================
+
+function listar(){
+
+let html = `
+<button class="voltar" onclick="voltar()">⬅ Voltar</button>
+<h3>Empréstimos</h3>
+`;
+
+state.loans.forEach(l=>{
+
+let c = state.clients.find(x=>x.id==l.client);
+let d = calc(l);
+let atrasado = new Date() > new Date(l.venc);
+
+html += `
+<div class="card">
+
+<b>${c.nome}</b>
+${atrasado ? '<span class="atrasado">ATRASADO</span>' : '<span class="ok">EM DIA</span>'}
+
+<div class="small">Valor emprestado</div>
+<div class="big">R$ ${d.principal.toFixed(2)}</div>
+
+<div class="small">Contrato</div>
+<div>R$ ${d.totalContrato.toFixed(2)}</div>
+
+<div class="small">Juros atraso</div>
+<div style="color:#b91c1c">R$ ${d.jurosAtraso.toFixed(2)}</div>
+
+<div class="small">TOTAL FINAL</div>
+<div class="big" style="color:${atrasado?'#b91c1c':'#16a34a'}">
+R$ ${d.totalFinal.toFixed(2)}
+</div>
+
+<button onclick="delEmp(${l.id})">Apagar</button>
+
+</div>
+`;
+});
+
+document.getElementById("content").innerHTML = html;
+}
+
+function delEmp(id){
+state.loans = state.loans.filter(l=>l.id!=id);
+save();
+listar();
+}
+
+// ================= INIT =================
+
+document.addEventListener("DOMContentLoaded", ()=>{
+load();
+updateSaldo();
+home();
+});
+
+</script>
+
+</body>
+</html>
